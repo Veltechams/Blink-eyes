@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Blink to Capture – Smart Camera</title>
+
+  <style>
+    body {
+      background: #0f172a;
+      color: #e5e7eb;
+      font-family: Arial, sans-serif;
+      text-align: center;
+    }
+
+    video, canvas {
+      border-radius: 16px;
+      margin-top: 20px;
+      box-shadow: 0 0 40px rgba(0,255,255,0.3);
+    }
+
+    h1 {
+      margin-top: 20px;
+      color: #22d3ee;
+    }
+
+    #status {
+      margin-top: 10px;
+      font-size: 18px;
+      color: #a5f3fc;
+    }
+  </style>
+</head>
+
+<body>
+
+<h1>👁️ Blink To Capture Photo</h1>
+<p>Look at the camera and blink your eyes</p>
+<div id="status">Waiting for blink...</div>
+
+<video id="video" width="480" height="360" autoplay muted></video>
+<canvas id="canvas" width="480" height="360"></canvas>
+
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/face_mesh.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+
+<script>
+  const video = document.getElementById("video");
+  const canvas = document.getElementById("canvas");
+  const ctx = canvas.getContext("2d");
+  const statusText = document.getElementById("status");
+
+  let blinkDetected = false;
+  let lastBlinkTime = 0;
+
+  function eyeAspectRatio(eye) {
+    const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+
+    const A = dist(eye[1], eye[5]);
+    const B = dist(eye[2], eye[4]);
+    const C = dist(eye[0], eye[3]);
+
+    return (A + B) / (2.0 * C);
+  }
+
+  const faceMesh = new FaceMesh({
+    locateFile: file =>
+      `https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/${file}`
+  });
+
+  faceMesh.setOptions({
+    maxNumFaces: 1,
+    refineLandmarks: true,
+    minDetectionConfidence: 0.7,
+    minTrackingConfidence: 0.7
+  });
+
+  faceMesh.onResults(results => {
+    if (!results.multiFaceLandmarks) return;
+
+    const landmarks = results.multiFaceLandmarks[0];
+
+    // Left & Right eye landmarks
+    const leftEye = [33, 160, 158, 133, 153, 144].map(i => landmarks[i]);
+    const rightEye = [362, 385, 387, 263, 373, 380].map(i => landmarks[i]);
+
+    const leftEAR = eyeAspectRatio(leftEye);
+    const rightEAR = eyeAspectRatio(rightEye);
+    const ear = (leftEAR + rightEAR) / 2;
+
+    const BLINK_THRESHOLD = 0.20;
+    const now = Date.now();
+
+    if (ear < BLINK_THRESHOLD && !blinkDetected && now - lastBlinkTime > 1500) {
+      blinkDetected = true;
+      lastBlinkTime = now;
+      capturePhoto();
+    }
+
+    if (ear > BLINK_THRESHOLD) {
+      blinkDetected = false;
+    }
+  });
+
+  function capturePhoto() {
+    statusText.innerText = "📸 Blink detected! Photo captured";
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+  }
+
+  const camera = new Camera(video, {
+    onFrame: async () => {
+      await faceMesh.send({ image: video });
+    },
+    width: 480,
+    height: 360
+  });
+
+  camera.start();
+</script>
+
+</body>
+</html>
